@@ -20,7 +20,7 @@ config.env
 .env
 
 # ---- 系统与临时文件 ----
-~$*            # Word 打开文档时生成的锁文件
+~$*
 .DS_Store
 Thumbs.db
 *.log
