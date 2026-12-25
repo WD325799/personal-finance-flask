@@ -49,9 +49,16 @@
 ├─ app.py                 # 全部后端逻辑（Flask + SQLite）
 ├─ requirements.txt       # 只有 Flask 一个依赖（本机 / PyCharm 用）
 ├─ requirements-server.txt # 服务器用：Flask + gunicorn
+├─ config.example.env     # 配置示例（复制成 config.env 后按需改）
+├─ .gitignore             # 不提交 .venv / .idea / 数据库与备份
 ├─ 双击运行.bat            # 一键启动（自动装依赖 + 开浏览器）
 ├─ backup.py              # 数据备份脚本（复制 finance.db，保留最近 30 份）
+├─ deploy_server.py       # 一键部署到云服务器（上传 + 装环境 + 配 systemd/nginx）
+├─ db/schema.sql          # 数据库初始化脚本（可重复执行）
+├─ 个人财务记账系统_项目说明文档.docx
+├─ 个人财务记账系统_AI使用记录.docx
 ├─ 部署到服务器.md         # 上服务器（gunicorn + nginx + HTTPS + 备份）完整步骤
+├─ 部署记录.md             # 本次实际部署过程、地址、运维命令
 ├─ data/
 │  ├─ finance.db          # SQLite 数据库（首次运行自动建表）
 │  └─ backup/             # backup.py 生成的历史备份
@@ -64,6 +71,8 @@
 │  └─ 示例账单.csv         # 导入功能测试文件
 └─ README.md
 ```
+
+数据表结构见 `db/schema.sql`，从零建库：`sqlite3 data/finance.db < db/schema.sql`。
 
 ### 环境变量（都能不设，本机默认就好）
 
@@ -330,3 +339,46 @@ A：停止程序 → 删除 `data/finance.db` → 重新运行（会自动建表
 
 **Q：想换端口**
 A：`python app.py 5050`，或改 `app.py` 里 `main()` 的 `port = 5000`。
+
+---
+
+## 十、课程交付与版本管理
+
+### 交付物清单
+
+| 交付物 | 位置 | 说明 |
+| --- | --- | --- |
+| 项目源代码及配置 | `个人财务记账系统.zip` | 已含数据库初始化脚本、配置示例、运行说明；不含 `.venv`、`.idea`、`__pycache__`、数据库与备份 |
+| 项目说明文档 | `个人财务记账系统_项目说明文档.docx` | 系统设计、数据库设计（含 ER 图与字段表）、部署说明、小组分工 |
+| AI 使用记录 | `个人财务记账系统_AI使用记录.docx` | 6 条使用记录，含提示词、AI 输出、人工核验与修改 |
+| 数据库初始化脚本 | `db/schema.sql` | 8 张表 + 索引 + 初始分类，可重复执行 |
+| 配置示例 | `config.example.env` | 5 个环境变量及默认值说明 |
+| 依赖清单 | `requirements.txt` / `requirements-server.txt` | 本机 Flask；服务器 Flask + gunicorn |
+| 部署操作指南 | `部署到服务器.md` | 从装系统到 HTTPS 与定时备份的完整步骤 |
+| 现场部署材料 | 考核当天携带整个项目文件夹 | 直接 `python app.py` 即可运行，库已就绪 |
+
+### Git 仓库
+
+项目目录已初始化 Git 仓库，默认分支 `main`，按开发阶段分 5 次提交：
+
+```
+提交课程交付文档：项目说明文档与 AI 使用记录
+部署脚本、部署说明与运行记录
+补充数据库初始化脚本与配置示例
+实现后端与前端：记账、分类统计、预算、趋势图与强制存款模块
+初始化仓库：依赖清单、启动脚本与忽略规则
+```
+
+推送到远程仓库（需要本机已装 Git，并把地址换成自己的仓库）：
+
+```bash
+cd 个人财务记账系统_Python
+git remote add origin https://gitee.com/你的账号/个人财务记账系统.git
+git push -u origin main
+```
+
+推送后把仓库地址填进《项目说明文档》封面与 8.1 节，并在此处补一行链接：
+仓库地址：`（推送后填写）`
+
+后续改动建议按功能提交，提交信息写清"做了什么 + 为什么"，保持真实历史。
+
