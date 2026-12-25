@@ -3,6 +3,10 @@
 用 **Flask + SQLite** 重写的版本，接口、页面、功能与 Java Web 版完全一致。
 不需要 Tomcat、不需要 Maven、不需要启动 Java，**在 PyCharm 里打开文件夹、右键运行 `app.py` 就能用**。
 
+> 要在一台全新机器上做「独立环境部署」演示（环境检查 → 建库 → 改配置 → 装依赖 → 启动 → 访问），
+> 照着 [`docs/现场部署演示脚本.md`](docs/现场部署演示脚本.md) 走即可，命令都已实测。
+> 配置方式见 `config.example.env`：复制成 `config.env` 后启动即自动读取。
+
 ---
 
 ## 一、在 PyCharm 里运行（手把手）
@@ -367,7 +371,7 @@ curl -X POST http://127.0.0.1:5000/api/import -F "file=@C:\Users\Lenovo\Desktop\
 
 ---
 
-## 八、和 Java 版的区别
+## 九、和 Java 版的区别
 
 | | Java Web 版 | Python 版（本目录） |
 | --- | --- | --- |

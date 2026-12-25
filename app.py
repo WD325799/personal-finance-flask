@@ -27,6 +27,35 @@ DATA_DIR = os.path.join(BASE_DIR, "data")
 DB_PATH = os.path.join(DATA_DIR, "finance.db")
 
 os.makedirs(DATA_DIR, exist_ok=True)
+CONFIG_PATH = os.path.join(BASE_DIR, "config.env")
+
+
+def load_config_file(path=CONFIG_PATH):
+    """读取同目录下的 config.env（每行 KEY=VALUE，# 开头为注释）。
+
+    已经存在的系统环境变量优先，所以服务器上由 systemd 注入的配置不会被文件覆盖。
+    这样部署时既可以「改配置文件」，也可以「设环境变量」，二选一即可。
+    """
+    if not os.path.exists(path):
+        return 0
+    loaded = 0
+    with open(path, "r", encoding="utf-8") as f:
+        for raw in f:
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, val = line.split("=", 1)
+            key = key.strip()
+            val = val.strip().strip('"').strip("'")
+            if key and key not in os.environ:
+                os.environ[key] = val
+                loaded += 1
+    if loaded:
+        print("[config] 已读取配置文件 %s（%d 项）" % (os.path.basename(path), loaded))
+    return loaded
+
+
+load_config_file()
 
 app = Flask(__name__, static_folder=None)
 
@@ -2425,6 +2454,7 @@ def main():
     print("   个人财务记账系统（Python 版）  启动成功")
     print("=" * 58)
     print(f"   访问地址： http://{host}:{port}/login")
+    print(f"   配置文件： {CONFIG_PATH if os.path.exists(CONFIG_PATH) else '未找到 config.env（用环境变量或默认值）'}")
     print(f"   数据文件： {DB_PATH}")
     print("   登录方式： 用注册的账号登录；首次启动会创建管理员账号 %s" % APP_USER)
     print("   停止服务： 控制台点红色方块 / Ctrl+C")
