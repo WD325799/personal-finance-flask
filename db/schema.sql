@@ -11,7 +11,7 @@
 -- 表清单：t_transaction 记账流水、t_category 分类、t_budget 月度预算、
 --         t_force_config 强制存款全局配置、t_force_month 月度存款单、
 --         t_force_bucket 三桶额度、t_force_goal 存钱目标、
---         t_force_ledger 资金流水（账本式，只增不改）。
+--         t_force_ledger 资金流水（账本式，只增不改）、t_user 用户账号。
 -- =====================================================================
 
 PRAGMA encoding = 'UTF-8';
@@ -128,6 +128,25 @@ CREATE TABLE IF NOT EXISTS t_force_ledger (
 );
 CREATE INDEX IF NOT EXISTS idx_force_ledger_pool ON t_force_ledger(pool);
 
+-- ---------------------------------------------------------------------
+-- 9. t_user 用户账号：注册 / 登录 / 角色（管理员、普通用户）
+--    role：admin 管理员 / user 普通用户
+--    status：1 启用 / 0 停用（停用后不能登录，历史数据保留）
+--    pwd：PBKDF2-SHA256 加盐哈希，格式 pbkdf2$轮数$盐$摘要，不存明文
+--    约定：系统至少保留一个启用的管理员，最后一个管理员不能降级或删除
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS t_user (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    username     TEXT    NOT NULL UNIQUE,          -- 登录名，2~20 位
+    display_name TEXT    DEFAULT '',               -- 显示名
+    role         TEXT    NOT NULL DEFAULT 'user',  -- admin / user
+    status       INTEGER NOT NULL DEFAULT 1,       -- 1 启用 / 0 停用
+    pwd          TEXT    NOT NULL DEFAULT '',       -- 密码哈希
+    note         TEXT    DEFAULT '',               -- 备注
+    created      TEXT    DEFAULT '',               -- 注册时间
+    last_login   TEXT    DEFAULT ''                -- 最后登录时间
+);
+
 -- =====================================================================
 -- 初始数据
 -- =====================================================================
@@ -156,3 +175,7 @@ INSERT OR IGNORE INTO t_category(id, name, kind, sort) VALUES
 -- 强制存款默认目标 1000 元/月（仅当不存在时插入，不覆盖用户改过的值）
 INSERT OR IGNORE INTO t_force_config(id, target, updated) VALUES
     (1, 1000.0, '2026-12-25 00:00:00');
+
+-- 首个管理员不写死在这里：程序首次启动时若 t_user 为空，会自动创建
+-- 管理员账号（用户名取环境变量 FV_USER，默认 admin；密码取 FV_PASSWORD，
+-- 未设置则为 admin12345），创建后请登录到「用户管理」里改密码。

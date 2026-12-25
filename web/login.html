@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>登录 · 个人财务记账系统</title>
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body class="auth-body">
+
+<!-- 与主页面同一套背景点缀 -->
+<div class="bg-deco" aria-hidden="true">
+  <div class="dots"></div>
+  <div class="blob b1"></div>
+  <div class="blob b2"></div>
+  <div class="blob b3"></div>
+  <span class="sp sp1">✨</span>
+  <span class="sp sp2">☁️</span>
+  <span class="sp sp3">🌷</span>
+  <span class="sp sp4">⭐</span>
+</div>
+
+<div class="auth-wrap">
+  <div class="auth-card">
+    <aside class="auth-left">
+      <div class="auth-brand">💰 个人<span>财务记账</span>系统</div>
+      <p class="auth-slogan">把每一笔记下来，<br>让钱花得明明白白。</p>
+      <ul class="auth-points">
+        <li>✨ 一句话记账，自动识别日期、分类和金额</li>
+        <li>🏦 强制存款：两库三桶、弹性收缩与结算</li>
+        <li>📊 收支趋势、预算执行、财务健康分</li>
+      </ul>
+      <div class="auth-emoji" aria-hidden="true"><span>🌸</span><span>☁️</span><span>🪙</span></div>
+    </aside>
+
+    <section class="auth-right">
+      <div class="auth-tabs" id="authTabs">
+        <button type="button" class="on" data-tab="login">登录</button>
+        <button type="button" data-tab="register">注册</button>
+      </div>
+
+      <form id="authForm" class="auth-form" autocomplete="on">
+        <label>用户名
+          <input id="auName" maxlength="20" placeholder="字母、数字或中文，2~20 位" required autocomplete="username">
+        </label>
+        <label id="displayRow" class="auth-hide">显示名（可选）
+          <input id="auDisplay" maxlength="20" placeholder="例如：小李" autocomplete="nickname">
+        </label>
+        <label>密码
+          <input id="auPwd" type="password" placeholder="至少 6 位" required autocomplete="current-password">
+        </label>
+        <label id="pwd2Row" class="auth-hide">确认密码
+          <input id="auPwd2" type="password" placeholder="再输一次" autocomplete="new-password">
+        </label>
+        <div class="auth-err" id="authErr"></div>
+        <button type="submit" class="btn primary auth-submit" id="authSubmit">登录</button>
+      </form>
+
+      <p class="auth-tip" id="authTip">
+        第一次使用请用管理员账号登录；忘记密码可以让管理员在「用户管理」里重置。
+      </p>
+    </section>
+  </div>
+  <p class="auth-foot">2026 软件开发实践 · 个人财务记账系统（Python + Flask）</p>
+</div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+let TAB = 'login';
+
+function setTab(t) {
+    TAB = t;
+    document.querySelectorAll('#authTabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
+    $('#displayRow').classList.toggle('auth-hide', t === 'login');
+    $('#pwd2Row').classList.toggle('auth-hide', t === 'login');
+    $('#authSubmit').textContent = t === 'login' ? '登录' : '注册并登录';
+    $('#auPwd').setAttribute('autocomplete', t === 'login' ? 'current-password' : 'new-password');
+    $('#authTip').textContent = t === 'login'
+        ? '第一次使用请用管理员账号登录；忘记密码可以让管理员在「用户管理」里重置。'
+        : '注册后默认为「普通用户」；管理员可以在「用户管理」里调整角色、停用或重置密码。';
+    err('');
+}
+
+function err(msg) {
+    const box = $('#authErr');
+    box.textContent = msg || '';
+    box.style.display = msg ? 'block' : 'none';
+}
+
+document.querySelectorAll('#authTabs button').forEach(b => {
+    b.addEventListener('click', () => setTab(b.dataset.tab));
+});
+
+$('#authForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    err('');
+    const username = $('#auName').value.trim();
+    const pwd = $('#auPwd').value;
+    if (!username || !pwd) return err('用户名和密码都要填');
+    if (TAB === 'register') {
+        if (pwd.length < 6) return err('密码至少 6 位');
+        if (pwd !== $('#auPwd2').value) return err('两次输入的密码不一样');
+    }
+    const path = TAB === 'login' ? 'api/auth/login' : 'api/auth/register';
+    const body = {username, password: pwd};
+    if (TAB === 'register') body.display = $('#auDisplay').value.trim();
+
+    $('#authSubmit').disabled = true;
+    try {
+        const resp = await fetch(path, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(body)
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw new Error(data.msg || ('请求失败（' + resp.status + '）'));
+        location.href = './';
+    } catch (ex) {
+        err(ex.message || '网络异常，请稍后再试');
+    } finally {
+        $('#authSubmit').disabled = false;
+    }
+});
+
+// 已登录就直接进首页
+fetch('api/auth/me').then(r => r.json()).then(d => {
+    if (d && d.user) location.href = './';
+}).catch(() => {});
+</script>
+</body>
+</html>

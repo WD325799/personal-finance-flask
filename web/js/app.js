@@ -30,6 +30,11 @@ let META = {today: '', month: '', cats: {expense: [], income: []}, months: [], d
 let FORM_TYPE = 'expense';
 let VIEW = 'dash';
 let EDIT_ID = null;
+let ME = null;
+let USERS = [];
+
+const ROLE_TEXT = {admin: '管理员', user: '普通用户'};
+const isAdmin = () => !!(ME && ME.role === 'admin');
 
 function toast(msg) {
     const t = $('#toast');
@@ -48,6 +53,10 @@ async function api(path, opt) {
         init.body = JSON.stringify(init.body);
     }
     const resp = await fetch('api/' + path, init);
+    if (resp.status === 401) {
+        location.href = 'login';
+        throw new Error('登录已失效，请重新登录');
+    }
     if (!resp.ok) {
         let msg = '请求失败（' + resp.status + '）';
         try { const j = await resp.json(); msg = j.msg || msg; } catch (e) {}
@@ -65,6 +74,17 @@ async function boot() {
     $('#todayLabel').textContent = `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 周${w}`;
 
     $$('#nav button').forEach(b => b.addEventListener('click', () => setView(b.dataset.v)));
+
+    // 先确认登录状态：没登录直接去登录页
+    try {
+        const me = await api('auth/me');
+        ME = me.user || null;
+    } catch (e) {
+        return;
+    }
+    if (!ME) { location.href = 'login'; return; }
+    paintWho();
+    bindUserEvents();
 
     try {
         META = await api('meta');
@@ -92,7 +112,7 @@ function debounce(fn, ms) {
     return function () { clearTimeout(t); t = setTimeout(fn, ms); };
 }
 
-const VIEWS = ['dash','record','stats','budget','force','report','ai'];
+const VIEWS = ['dash','record','stats','budget','force','report','ai','user'];
 function setView(v) {
     if (VIEWS.indexOf(v) < 0) v = 'dash';
     VIEW = v;
@@ -100,7 +120,8 @@ function setView(v) {
     $$('.view').forEach(s => s.classList.remove('on'));
     $('#v-' + v).classList.add('on');
     const fns = {dash: renderDash, record: renderRecord, stats: renderStats,
-                 budget: renderBudget, force: renderForce, report: renderReport, ai: renderAI};
+                 budget: renderBudget, force: renderForce, report: renderReport, ai: renderAI,
+                 user: renderUser};
     try { fns[v](); } catch (e) { toast(e.message); }
 }
 
@@ -1590,3 +1611,197 @@ $('#btnFvWithdraw').addEventListener('click', async () => {
 });
 
 $('#btnFvFreeReset').addEventListener('click', () => renderForce());
+
+
+/* =========================================================
+   用户管理 / 我的账号
+   ========================================================= */
+function paintWho() {
+    const u = ME || {};
+    const role = u.roleText || ROLE_TEXT[u.role] || '普通用户';
+    $('#whoAvatar').textContent = isAdmin() ? '🛡️' : '👤';
+    $('#whoName').textContent = (u.display || u.username || '—') + ' · ' + role;
+    $('#whoBox').title = '当前登录：' + (u.username || '') + '（' + role + '）';
+    $('#navUser').textContent = isAdmin() ? '👥 用户管理' : '👤 我的账号';
+    $('#userAdminBox').style.display = isAdmin() ? '' : 'none';
+    const hour = new Date().getHours();
+    const hi = hour < 6 ? '夜深了，早点睡 🌙' : hour < 11 ? '早上好呀 🌤'
+        : hour < 14 ? '中午好 🍚' : hour < 18 ? '下午好 ☀️' : '晚上好 🌆';
+    $('#userHi').textContent = (ME ? (ME.display || ME.username) : '你') + '，' + hi;
+    $('#userSub').textContent = isAdmin()
+        ? '你是管理员：可以新增成员、调整角色、停用账号和重置密码'
+        : '你是普通用户：可以改资料和密码，成员管理由管理员负责';
+}
+
+function statCard(label, value, sub) {
+    return `<div class="stat"><div class="k">${esc(label)}</div>
+        <div class="v">${value}</div>
+        <div class="s">${esc(sub || '')}</div></div>`;
+}
+
+function renderUser() {
+    const u = ME || {};
+    $('#pfUsername').value = u.username || '';
+    $('#pfRole').value = u.roleText || ROLE_TEXT[u.role] || '';
+    $('#pfDisplay').value = u.display || '';
+    $('#pfNote').value = u.note || '';
+
+    const cards = [
+        statCard('我的角色', esc(u.roleText || '普通用户'), isAdmin() ? '可以管理全部成员' : '仅管理自己的账号'),
+        statCard('注册时间', esc(u.created || '—'), '账号创建日期'),
+        statCard('上次登录', esc(u.lastLogin || '—'), '最近一次成功登录'),
+        statCard('会话状态', '已登录', '密码用加盐哈希存储')
+    ];
+    $('#userStats').innerHTML = cards.join('');
+
+    if (isAdmin()) loadUsers();
+}
+
+async function loadUsers() {
+    try {
+        const d = await api('user');
+        USERS = d.rows || [];
+        $('#userCount').textContent =
+            `共 ${d.count} 人 · 管理员 ${d.admin} 人 · 启用 ${d.active} 人`;
+        $('#userTable tbody').innerHTML = USERS.map(u => {
+            const self = ME && u.id === ME.id;
+            return `<tr>
+                <td>${esc(u.username)}${self ? ' <span class="tag tag-me">我</span>' : ''}</td>
+                <td>${esc(u.display)}</td>
+                <td><span class="tag ${u.role === 'admin' ? 'tag-admin' : 'tag-user'}">${esc(u.roleText)}</span></td>
+                <td><span class="tag ${u.status === 1 ? 'tag-on' : 'tag-off'}">${u.status === 1 ? '启用' : '停用'}</span></td>
+                <td class="muted">${esc(u.lastLogin || '—')}</td>
+                <td class="row-act">
+                    <button class="btn ghost xs" data-act="edit" data-id="${u.id}">编辑</button>
+                    <button class="btn ghost xs" data-act="pwd" data-id="${u.id}">重置密码</button>
+                    <button class="btn ghost xs danger" data-act="del" data-id="${u.id}" ${self ? 'disabled' : ''}>删除</button>
+                </td>
+            </tr>`;
+        }).join('') || '<tr><td colspan="6" class="muted">还没有成员</td></tr>';
+    } catch (e) { toast(e.message); }
+}
+
+function findUser(id) {
+    return USERS.find(u => String(u.id) === String(id));
+}
+
+let USER_BOUND = false;
+function bindUserEvents() {
+    if (USER_BOUND) return;
+    USER_BOUND = true;
+
+    $('#btnLogout').addEventListener('click', async () => {
+        if (!confirm('确定退出登录吗？')) return;
+        try { await api('auth/logout', {method: 'POST'}); } catch (e) {}
+        location.href = 'login';
+    });
+
+    // 保存个人资料
+    $('#pfForm').addEventListener('submit', async e => {
+        e.preventDefault();
+        const display = $('#pfDisplay').value.trim();
+        if (!display) { toast('显示名不能为空'); return; }
+        try {
+            const r = await api('auth/profile', {method: 'POST',
+                body: {display, note: $('#pfNote').value.trim()}});
+            ME = r.user;
+            paintWho();
+            renderUser();
+            toast('资料已保存');
+        } catch (err) { toast(err.message); }
+    });
+
+    // 修改密码
+    $('#pwdForm').addEventListener('submit', async e => {
+        e.preventDefault();
+        const old = $('#pwdOld').value, nw = $('#pwdNew').value, nw2 = $('#pwdNew2').value;
+        if (!old) { toast('请先填原密码'); return; }
+        if (nw.length < 6) { toast('新密码至少 6 位'); return; }
+        if (nw !== nw2) { toast('两次输入的新密码不一样'); return; }
+        try {
+            await api('auth/password', {method: 'POST', body: {old, new: nw}});
+            $('#pwdOld').value = $('#pwdNew').value = $('#pwdNew2').value = '';
+            toast('密码已更新，下次用新密码登录');
+        } catch (err) { toast(err.message); }
+    });
+
+    // 新增成员
+    $('#newUserForm').addEventListener('submit', async e => {
+        e.preventDefault();
+        const username = $('#nuName').value.trim();
+        const password = $('#nuPwd').value.trim();
+        if (!username) { toast('用户名不能为空'); return; }
+        if (password.length < 6) { toast('初始密码至少 6 位'); return; }
+        try {
+            await api('user', {method: 'POST', body: {
+                username, password, display: $('#nuDisplay').value.trim(),
+                role: $('#nuRole').value, note: $('#nuNote').value.trim()}});
+            $('#newUserForm').reset();
+            loadUsers();
+            toast('成员已添加：' + username);
+        } catch (err) { toast(err.message); }
+    });
+
+    // 成员列表操作
+    $('#userTable').addEventListener('click', async e => {
+        const btn = e.target.closest('button[data-act]');
+        if (!btn) return;
+        const u = findUser(btn.dataset.id);
+        if (!u) return;
+        if (btn.dataset.act === 'edit') {
+            $('#mId').value = u.id;
+            $('#mUsername').value = u.username;
+            $('#mDisplay').value = u.display;
+            $('#mRole').value = u.role;
+            $('#mStatus').value = String(u.status);
+            $('#mNote').value = u.note || '';
+            $('#memberDialog').showModal();
+        }
+        if (btn.dataset.act === 'pwd') {
+            $('#mpId').value = u.id;
+            $('#mpName').value = u.username + '（' + u.display + '）';
+            $('#mpPwd').value = '';
+            $('#memberPwdDialog').showModal();
+        }
+        if (btn.dataset.act === 'del') {
+            if (!confirm('删除成员「' + u.username + '」？此操作不可恢复。')) return;
+            try {
+                await api('user?id=' + u.id, {method: 'DELETE'});
+                loadUsers();
+                toast('已删除');
+            } catch (err) { toast(err.message); }
+        }
+    });
+
+    // 编辑成员
+    $('#memberForm').addEventListener('submit', async e => {
+        e.preventDefault();
+        try {
+            await api('user', {method: 'PUT', body: {
+                id: Number($('#mId').value),
+                display: $('#mDisplay').value.trim(),
+                role: $('#mRole').value,
+                status: $('#mStatus').value,
+                note: $('#mNote').value.trim()}});
+            $('#memberDialog').close();
+            loadUsers();
+            toast('成员信息已更新');
+        } catch (err) { toast(err.message); }
+    });
+    $('#btnMemberCancel').addEventListener('click', () => $('#memberDialog').close());
+
+    // 重置成员密码
+    $('#memberPwdForm').addEventListener('submit', async e => {
+        e.preventDefault();
+        const pwd = $('#mpPwd').value.trim();
+        if (pwd.length < 6) { toast('新密码至少 6 位'); return; }
+        try {
+            await api('user/pwd', {method: 'POST',
+                body: {id: Number($('#mpId').value), password: pwd}});
+            $('#memberPwdDialog').close();
+            toast('密码已重置');
+        } catch (err) { toast(err.message); }
+    });
+    $('#btnMemberPwdCancel').addEventListener('click', () => $('#memberPwdDialog').close());
+}
+

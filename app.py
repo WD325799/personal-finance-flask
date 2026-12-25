@@ -5,6 +5,8 @@
 接口与 Java 版完全一致，前端页面直接复用。
 """
 import csv
+import hashlib
+import hmac
 import io
 import json
 import math
@@ -14,8 +16,10 @@ import re
 import sqlite3
 import sys
 from datetime import date, datetime, timedelta
+from functools import wraps
 
-from flask import Flask, g, jsonify, request, send_from_directory, Response
+from flask import (Flask, Response, g, jsonify, redirect, request,
+                   send_from_directory, session)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(BASE_DIR, "web")
@@ -26,11 +30,110 @@ os.makedirs(DATA_DIR, exist_ok=True)
 
 app = Flask(__name__, static_folder=None)
 
-# ---- 部署用：设置环境变量 FV_PASSWORD 后，所有页面和接口都要输入账号密码（HTTP Basic）
-#      本地自己用不设置就完全不受影响
+# ---- 账号体系：注册 / 登录 / 退出 + 角色（管理员、普通用户），登录态用 Flask 会话
+#      环境变量 FV_USER / FV_PASSWORD 只用于「首次初始化时创建管理员」，
+#      之后一律在页面里登录；FV_SECRET 可固定会话密钥，不设则自动生成并保存在 data/secret.key
 APP_USER = os.environ.get("FV_USER") or "admin"
 APP_PASS = os.environ.get("FV_PASSWORD") or ""
 _db_ready = False
+
+
+def _secret_key():
+    env = os.environ.get("FV_SECRET")
+    if env:
+        return env
+    path = os.path.join(DATA_DIR, "secret.key")
+    if os.path.exists(path):
+        with open(path, "r", encoding="utf-8") as f:
+            key = f.read().strip()
+        if key:
+            return key
+    key = os.urandom(24).hex()
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(key)
+    return key
+
+
+app.secret_key = _secret_key()
+try:
+    _sess_days = int(os.environ.get("FV_SESSION_DAYS") or 7)
+except ValueError:
+    _sess_days = 7
+app.config.update(
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    PERMANENT_SESSION_LIFETIME=timedelta(days=max(1, _sess_days)),
+)
+
+ROLE_NAMES = {"admin": "管理员", "user": "普通用户"}
+
+
+def hash_pwd(pwd, salt=None):
+    """PBKDF2-SHA256，格式：pbkdf2$轮数$盐$摘要，数据库里不存明文。"""
+    salt = salt or os.urandom(8).hex()
+    rounds = 120000
+    dk = hashlib.pbkdf2_hmac("sha256", str(pwd).encode("utf-8"), salt.encode("utf-8"), rounds).hex()
+    return "pbkdf2$%d$%s$%s" % (rounds, salt, dk)
+
+
+def check_pwd(pwd, stored):
+    try:
+        _, rounds, salt, dk = str(stored).split("$")
+        calc = hashlib.pbkdf2_hmac("sha256", str(pwd).encode("utf-8"),
+                                   salt.encode("utf-8"), int(rounds)).hex()
+        return hmac.compare_digest(calc, dk)
+    except Exception:
+        return False
+
+
+def user_brief(u):
+    return {"id": u["id"], "username": u["username"],
+            "display": u["display_name"] or u["username"],
+            "role": u["role"], "roleText": ROLE_NAMES.get(u["role"], u["role"]),
+            "note": u["note"] or "", "created": u["created"] or "",
+            "lastLogin": u["last_login"] or ""}
+
+
+def current_user():
+    uid = session.get("uid")
+    if not uid:
+        return None
+    u = get_db().execute("SELECT * FROM t_user WHERE id=?", (uid,)).fetchone()
+    if not u or u["status"] != 1:
+        session.clear()
+        return None
+    return u
+
+
+def _deny(msg, code):
+    if request.path.startswith("/api/"):
+        return jsonify({"ok": False, "msg": msg}), code
+    return redirect("/login")
+
+
+def login_required(fn):
+    @wraps(fn)
+    def wrap(*a, **kw):
+        if current_user() is None:
+            return _deny("请先登录", 401)
+        return fn(*a, **kw)
+    return wrap
+
+
+def admin_required(fn):
+    @wraps(fn)
+    def wrap(*a, **kw):
+        u = current_user()
+        if u is None:
+            return _deny("请先登录", 401)
+        if u["role"] != "admin":
+            return jsonify({"ok": False, "msg": "只有管理员可以做这个操作"}), 403
+        return fn(*a, **kw)
+    return wrap
+
+
+OPEN_PATHS = ("/login", "/favicon.ico")
+OPEN_PREFIX = ("/css/", "/js/", "/api/auth/")
 
 
 @app.before_request
@@ -39,13 +142,12 @@ def _guard():
     if not _db_ready:                 # 用 gunicorn 直接导入 app:app 时也能自动建表
         init_db()
         _db_ready = True
-    if not APP_PASS:
+    p = request.path
+    if p in OPEN_PATHS or p.startswith(OPEN_PREFIX):
         return None
-    auth = request.authorization
-    if auth and auth.username == APP_USER and auth.password == APP_PASS:
-        return None
-    return Response("需要登录后才可以使用", 401,
-                    {"WWW-Authenticate": 'Basic realm="finance", charset="UTF-8"'})
+    if current_user() is None:
+        return _deny("请先登录", 401)
+    return None
 
 DEFAULT_CATS = {
     2: ["餐饮", "交通", "购物", "居住", "娱乐", "医疗", "学习", "人情", "话费", "其他", "强制存款"],
@@ -135,6 +237,17 @@ def init_db():
         created TEXT DEFAULT '',
         finished TEXT DEFAULT '')""")
     c.execute("INSERT OR IGNORE INTO t_force_config(id,target,updated) VALUES(1,0,'')")
+    # ---- 账号：注册 / 登录 / 角色 ----
+    c.execute("""CREATE TABLE IF NOT EXISTS t_user(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        username TEXT NOT NULL UNIQUE,
+        display_name TEXT DEFAULT '',
+        role TEXT NOT NULL DEFAULT 'user',
+        status INTEGER NOT NULL DEFAULT 1,
+        pwd TEXT NOT NULL DEFAULT '',
+        note TEXT DEFAULT '',
+        created TEXT DEFAULT '',
+        last_login TEXT DEFAULT '')""")
     # 老库迁移：给资金流水补 goal_id（记录「买目标 / 还分期」用的是哪个目标）
     cols = [r[1] for r in c.execute("PRAGMA table_info(t_force_ledger)").fetchall()]
     if "goal_id" not in cols:
@@ -142,6 +255,16 @@ def init_db():
     for kind, names in DEFAULT_CATS.items():
         for i, name in enumerate(names):
             c.execute("INSERT OR IGNORE INTO t_category(name,kind,sort) VALUES(?,?,?)", (name, kind, i))
+    # 空库时创建第一个管理员，避免装完进不去
+    if c.execute("SELECT COUNT(*) FROM t_user").fetchone()[0] == 0:
+        init_pwd = APP_PASS or "admin12345"
+        c.execute("INSERT INTO t_user(username,display_name,role,status,pwd,note,created)"
+                  " VALUES(?,?,?,?,?,?,?)",
+                  (APP_USER, "账本主人", "admin", 1, hash_pwd(init_pwd),
+                   "初始化创建，请到「用户管理」里修改密码",
+                   datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
+        print("[init] 已创建管理员账号 %s，初始密码 %s，请登录后立即修改"
+              % (APP_USER, init_pwd))
     conn.commit()
     conn.close()
 
@@ -362,6 +485,11 @@ def js(p):
 @app.route("/favicon.ico")
 def favicon():
     return "", 204
+
+
+@app.route("/login")
+def login_page():
+    return send_from_directory(WEB_DIR, "login.html")
 
 
 # ---------------------------------------------------------------- API
@@ -1283,6 +1411,200 @@ def api_demo():
                     "total": get_db().execute("SELECT COUNT(*) c FROM t_transaction").fetchone()["c"]})
 
 
+# ---------------------------------------------------------------- 注册 / 登录 / 个人资料
+def _name_ok(name):
+    return bool(re.match(r"^[\w\u4e00-\u9fa5.-]{2,20}$", name or ""))
+
+
+def _stamp():
+    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _admin_count(db):
+    return db.execute("SELECT COUNT(*) FROM t_user WHERE role='admin' AND status=1").fetchone()[0]
+
+
+@app.route("/api/auth/me")
+def api_auth_me():
+    u = current_user()
+    return jsonify({"ok": True, "user": user_brief(u) if u else None, "roles": ROLE_NAMES})
+
+
+@app.route("/api/auth/register", methods=["POST"])
+def api_auth_register():
+    data = body_json()
+    name = str(data.get("username") or "").strip()
+    pwd = str(data.get("password") or "")
+    disp = str(data.get("display") or "").strip()[:20] or name
+    if not _name_ok(name):
+        return fail("用户名 2~20 位，可用中文、字母、数字、下划线、点")
+    if len(pwd) < 6:
+        return fail("密码至少 6 位")
+    db = get_db()
+    if db.execute("SELECT 1 FROM t_user WHERE username=?", (name,)).fetchone():
+        return fail("用户名「%s」已被占用" % name)
+    role = "admin" if db.execute("SELECT COUNT(*) FROM t_user").fetchone()[0] == 0 else "user"
+    now = _stamp()
+    db.execute("INSERT INTO t_user(username,display_name,role,status,pwd,note,created,last_login)"
+               " VALUES(?,?,?,?,?,?,?,?)",
+               (name, disp, role, 1, hash_pwd(pwd), "", now, now))
+    db.commit()
+    uid = db.execute("SELECT id FROM t_user WHERE username=?", (name,)).fetchone()["id"]
+    session.permanent = True
+    session["uid"] = uid
+    u = db.execute("SELECT * FROM t_user WHERE id=?", (uid,)).fetchone()
+    return jsonify({"ok": True, "user": user_brief(u)})
+
+
+@app.route("/api/auth/login", methods=["POST"])
+def api_auth_login():
+    data = body_json()
+    name = str(data.get("username") or "").strip()
+    pwd = str(data.get("password") or "")
+    db = get_db()
+    u = db.execute("SELECT * FROM t_user WHERE username=?", (name,)).fetchone()
+    if not u or not check_pwd(pwd, u["pwd"]):
+        return fail("用户名或密码不对")
+    if u["status"] != 1:
+        return fail("这个账号已被管理员停用")
+    db.execute("UPDATE t_user SET last_login=? WHERE id=?", (_stamp(), u["id"]))
+    db.commit()
+    session.permanent = True
+    session["uid"] = u["id"]
+    return jsonify({"ok": True, "user": user_brief(u)})
+
+
+@app.route("/api/auth/logout", methods=["POST"])
+def api_auth_logout():
+    session.clear()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/auth/profile", methods=["POST"])
+def api_auth_profile():
+    u = current_user()
+    if not u:
+        return fail("请先登录", 401)
+    data = body_json()
+    disp = str(data.get("display") or "").strip()[:20] or u["username"]
+    note = str(data.get("note") or "").strip()[:60]
+    db = get_db()
+    db.execute("UPDATE t_user SET display_name=?, note=? WHERE id=?", (disp, note, u["id"]))
+    db.commit()
+    return jsonify({"ok": True, "user": user_brief(
+        db.execute("SELECT * FROM t_user WHERE id=?", (u["id"],)).fetchone())})
+
+
+@app.route("/api/auth/password", methods=["POST"])
+def api_auth_password():
+    u = current_user()
+    if not u:
+        return fail("请先登录", 401)
+    data = body_json()
+    old = str(data.get("old") or "")
+    new = str(data.get("new") or "")
+    if not check_pwd(old, u["pwd"]):
+        return fail("原密码不对")
+    if len(new) < 6:
+        return fail("新密码至少 6 位")
+    if new == old:
+        return fail("新密码不能和原密码一样")
+    db = get_db()
+    db.execute("UPDATE t_user SET pwd=? WHERE id=?", (hash_pwd(new), u["id"]))
+    db.commit()
+    return jsonify({"ok": True})
+
+
+# ---------------------------------------------------------------- 成员管理（仅管理员）
+@app.route("/api/user", methods=["GET", "POST", "PUT", "DELETE"])
+@admin_required
+def api_user():
+    db = get_db()
+    if request.method == "GET":
+        rows = db.execute("SELECT * FROM t_user ORDER BY status DESC, role='admin' DESC, id").fetchall()
+        items = []
+        for r in rows:
+            d = user_brief(r)
+            d["status"] = r["status"]
+            items.append(d)
+        return jsonify({"rows": items, "count": len(items),
+                        "admin": sum(1 for i in items if i["role"] == "admin"),
+                        "active": sum(1 for i in items if i["status"] == 1),
+                        "roles": ROLE_NAMES})
+
+    data = body_json()
+    if request.method == "POST":
+        name = str(data.get("username") or "").strip()
+        pwd = str(data.get("password") or "")
+        disp = str(data.get("display") or "").strip()[:20] or name
+        role = str(data.get("role") or "user")
+        note = str(data.get("note") or "").strip()[:60]
+        if not _name_ok(name):
+            return fail("用户名 2~20 位，可用中文、字母、数字、下划线、点")
+        if len(pwd) < 6:
+            return fail("初始密码至少 6 位")
+        if role not in ROLE_NAMES:
+            return fail("角色只能是管理员或普通用户")
+        if db.execute("SELECT 1 FROM t_user WHERE username=?", (name,)).fetchone():
+            return fail("用户名「%s」已被占用" % name)
+        db.execute("INSERT INTO t_user(username,display_name,role,status,pwd,note,created)"
+                   " VALUES(?,?,?,?,?,?,?)",
+                   (name, disp, role, 1, hash_pwd(pwd), note, _stamp()))
+        db.commit()
+        return jsonify({"ok": True})
+
+    if request.method == "PUT":
+        uid = int(data.get("id") or 0)
+        cur = db.execute("SELECT * FROM t_user WHERE id=?", (uid,)).fetchone()
+        if not cur:
+            return fail("成员不存在")
+        role = str(data.get("role") or cur["role"])
+        if role not in ROLE_NAMES:
+            return fail("角色只能是管理员或普通用户")
+        status = cur["status"]
+        if "status" in data and str(data.get("status")) != "":
+            status = 1 if str(data.get("status")) in ("1", "true", "on") else 0
+        disp = str(data.get("display") if data.get("display") is not None
+                   else cur["display_name"]).strip()[:20]
+        note = str(data.get("note") if data.get("note") is not None
+                   else cur["note"]).strip()[:60]
+        losing_admin = (cur["role"] == "admin" and cur["status"] == 1) and (role != "admin" or status != 1)
+        if losing_admin and _admin_count(db) <= 1:
+            return fail("至少要保留一个启用的管理员")
+        db.execute("UPDATE t_user SET display_name=?, role=?, status=?, note=? WHERE id=?",
+                   (disp, role, status, note, uid))
+        db.commit()
+        return jsonify({"ok": True})
+
+    uid = int(request.args.get("id") or 0)
+    cur = db.execute("SELECT * FROM t_user WHERE id=?", (uid,)).fetchone()
+    if not cur:
+        return fail("成员不存在")
+    if uid == session.get("uid"):
+        return fail("不能删除当前登录的账号")
+    if cur["role"] == "admin" and cur["status"] == 1 and _admin_count(db) <= 1:
+        return fail("至少要保留一个启用的管理员")
+    db.execute("DELETE FROM t_user WHERE id=?", (uid,))
+    db.commit()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/user/pwd", methods=["POST"])
+@admin_required
+def api_user_pwd():
+    data = body_json()
+    uid = int(data.get("id") or 0)
+    pwd = str(data.get("password") or "")
+    if len(pwd) < 6:
+        return fail("新密码至少 6 位")
+    db = get_db()
+    if not db.execute("SELECT 1 FROM t_user WHERE id=?", (uid,)).fetchone():
+        return fail("成员不存在")
+    db.execute("UPDATE t_user SET pwd=? WHERE id=?", (hash_pwd(pwd), uid))
+    db.commit()
+    return jsonify({"ok": True})
+
+
 # ---------------------------------------------------------------- 强制存款模式
 """
 规则（页面「强制存款」里也有同样一份说明）：
@@ -2102,16 +2424,16 @@ def main():
     print("=" * 58)
     print("   个人财务记账系统（Python 版）  启动成功")
     print("=" * 58)
-    print(f"   访问地址： http://{host}:{port}/")
+    print(f"   访问地址： http://{host}:{port}/login")
     print(f"   数据文件： {DB_PATH}")
-    print(f"   访问口令： {'已开启（账号 %s）' % APP_USER if APP_PASS else '未设置（FV_PASSWORD 为空）'}")
+    print("   登录方式： 用注册的账号登录；首次启动会创建管理员账号 %s" % APP_USER)
     print("   停止服务： 控制台点红色方块 / Ctrl+C")
     print("=" * 58)
     print()
     if local_only and not os.environ.get("FV_NO_BROWSER"):
         import threading
         import webbrowser
-        threading.Timer(1.2, lambda: webbrowser.open(f"http://127.0.0.1:{port}/")).start()
+        threading.Timer(1.2, lambda: webbrowser.open(f"http://127.0.0.1:{port}/login")).start()
     app.run(host=host, port=port, debug=False, use_reloader=False, threaded=True)
 
 

@@ -31,9 +31,15 @@
       <button data-v="force">🏦 强制存款</button>
       <button data-v="report">报表导出</button>
       <button data-v="ai">✨ 智能分析</button>
+      <button data-v="user" id="navUser">👥 用户管理</button>
     </nav>
     <div class="today" id="todayLabel"></div>
     <div class="streak" id="streakBadge" title="连续记账天数">🔥 连续 0 天</div>
+    <div class="who" id="whoBox" title="当前登录账号">
+      <span class="who-avatar" id="whoAvatar">👤</span>
+      <span class="who-name" id="whoName">加载中</span>
+      <button class="link-btn" id="btnLogout" type="button" title="退出登录">退出</button>
+    </div>
     <button class="icon-btn" id="btnTheme" title="切换深色 / 浅色">🌙</button>
   </div>
 </div>
@@ -415,6 +421,82 @@
       <div class="ai-text" id="aiText"></div>
     </div>
   </section>
+
+  <!-- ==================== 用户管理 / 我的账号 ==================== -->
+  <section id="v-user" class="view">
+    <div class="hero">
+      <div class="hero-txt">
+        <b id="userHi">你好呀 👋</b>
+        <span id="userSub">这里是你的账号和成员管理中心</span>
+      </div>
+      <div class="hero-emoji" aria-hidden="true"><span>👤</span><span>🌸</span><span>🔑</span></div>
+    </div>
+
+    <div class="grid4" id="userStats"></div>
+
+    <div class="two-col">
+      <div class="card">
+        <div class="card-head"><h2>个人资料</h2><span class="muted">显示名会出现在顶栏和 AI 解读里</span></div>
+        <form id="pfForm" class="form-grid">
+          <label>用户名<input type="text" id="pfUsername" readonly></label>
+          <label>角色<input type="text" id="pfRole" readonly></label>
+          <label class="span2">显示名<input type="text" id="pfDisplay" maxlength="20" placeholder="例如：小李"></label>
+          <label class="span2">备注<input type="text" id="pfNote" maxlength="60" placeholder="一句话介绍，可选"></label>
+          <div class="span2 form-foot">
+            <button type="submit" class="btn primary">保存资料</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2>修改密码</h2><span class="muted">密码用 PBKDF2 加盐哈希存储</span></div>
+        <form id="pwdForm" class="form-grid">
+          <label class="span2">原密码<input type="password" id="pwdOld" autocomplete="current-password" placeholder="当前密码"></label>
+          <label class="span2">新密码<input type="password" id="pwdNew" autocomplete="new-password" placeholder="至少 6 位"></label>
+          <label class="span2">确认新密码<input type="password" id="pwdNew2" autocomplete="new-password" placeholder="再输一次"></label>
+          <div class="span2 form-foot">
+            <button type="submit" class="btn primary">更新密码</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div id="userAdminBox">
+      <div class="card">
+        <div class="card-head"><h2>新增成员</h2><span class="muted">仅管理员可见：直接给别人开一个账号</span></div>
+        <form id="newUserForm" class="form-grid">
+          <label>用户名<input type="text" id="nuName" maxlength="20" placeholder="2~20 位" required></label>
+          <label>初始密码<input type="text" id="nuPwd" maxlength="30" placeholder="至少 6 位" required></label>
+          <label>显示名<input type="text" id="nuDisplay" maxlength="20" placeholder="可选"></label>
+          <label>角色
+            <select id="nuRole">
+              <option value="user">普通用户</option>
+              <option value="admin">管理员</option>
+            </select>
+          </label>
+          <label class="span2">备注<input type="text" id="nuNote" maxlength="60" placeholder="可选"></label>
+          <div class="span2 form-foot">
+            <button type="submit" class="btn primary">添加成员</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>成员列表</h2>
+          <span class="muted" id="userCount"></span>
+        </div>
+        <div class="table-wrap">
+          <table class="tbl" id="userTable">
+            <thead>
+              <tr><th>用户名</th><th>显示名</th><th>角色</th><th>状态</th><th>上次登录</th><th>操作</th></tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
 </div>
 
 <dialog id="editDialog">
@@ -435,6 +517,49 @@
 </dialog>
 
 <div id="toast"></div>
+
+<dialog id="memberDialog">
+  <div class="dlg">
+    <h3>编辑成员</h3>
+    <form id="memberForm" class="form-grid">
+      <input type="hidden" id="mId">
+      <label>用户名<input type="text" id="mUsername" readonly></label>
+      <label>显示名<input type="text" id="mDisplay" maxlength="20"></label>
+      <label>角色
+        <select id="mRole">
+          <option value="user">普通用户</option>
+          <option value="admin">管理员</option>
+        </select>
+      </label>
+      <label>状态
+        <select id="mStatus">
+          <option value="1">启用</option>
+          <option value="0">停用</option>
+        </select>
+      </label>
+      <label class="span2">备注<input type="text" id="mNote" maxlength="60"></label>
+      <div class="span2 form-foot">
+        <button type="button" class="btn ghost" id="btnMemberCancel">取消</button>
+        <button type="submit" class="btn primary">保存</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<dialog id="memberPwdDialog">
+  <div class="dlg">
+    <h3>重置密码</h3>
+    <form id="memberPwdForm" class="form-grid">
+      <input type="hidden" id="mpId">
+      <label class="span2">成员<input type="text" id="mpName" readonly></label>
+      <label class="span2">新密码<input type="text" id="mpPwd" maxlength="30" placeholder="至少 6 位" required></label>
+      <div class="span2 form-foot">
+        <button type="button" class="btn ghost" id="btnMemberPwdCancel">取消</button>
+        <button type="submit" class="btn primary">确认重置</button>
+      </div>
+    </form>
+  </div>
+</dialog>
 
 <!-- AI 助手：右下角悬浮对话 -->
 <button class="chat-fab" id="btnChat" title="和 AI 聊聊你的账">💬<span>AI 助手</span></button>
