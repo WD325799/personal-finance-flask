@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>个人财务记账系统</title>
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+
+<div class="topbar">
+  <div class="topbar-in">
+    <div class="brand">💰 个人<span>财务记账</span>系统</div>
+    <nav id="nav">
+      <button data-v="dash" class="on">概览</button>
+      <button data-v="record">记一笔</button>
+      <button data-v="stats">分类统计</button>
+      <button data-v="budget">预算设置</button>
+      <button data-v="force">🏦 强制存款</button>
+      <button data-v="report">报表导出</button>
+      <button data-v="ai">✨ 智能分析</button>
+    </nav>
+    <div class="today" id="todayLabel"></div>
+    <div class="streak" id="streakBadge" title="连续记账天数">🔥 连续 0 天</div>
+    <button class="icon-btn" id="btnTheme" title="切换深色 / 浅色">🌙</button>
+  </div>
+</div>
+
+<div class="wrap">
+
+  <!-- 概览 -->
+  <section class="view on" id="v-dash">
+    <div class="banner" id="dashBanner"></div>
+    <div class="grid4">
+      <div class="stat"><div class="k">本月收入</div><div class="v c-green" id="dIncome">—</div><div class="s" id="dIncomeS">加载中</div></div>
+      <div class="stat"><div class="k">本月支出</div><div class="v c-red" id="dExpense">—</div><div class="s" id="dExpenseS">加载中</div></div>
+      <div class="stat"><div class="k">本月结余</div><div class="v" id="dBalance">—</div><div class="s" id="dBalanceS">收入 - 支出</div></div>
+      <div class="stat"><div class="k">预算剩余</div><div class="v c-blue" id="dLeft">—</div><div class="s" id="dLeftS">加载中</div></div>
+    </div>
+
+    <div class="two-col">
+      <div class="card">
+        <div class="card-head"><h2>近 6 个月收支趋势</h2><span class="muted">单位：元</span></div>
+        <div class="chart-box"><canvas id="cOverview"></canvas></div>
+        <div class="legend">
+          <span><i style="background:#16a34a"></i>收入</span>
+          <span><i style="background:#e04848"></i>支出</span>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>本月支出构成</h2><button class="btn ghost sm" onclick="setView('ai')">看分析 →</button></div>
+        <div class="chart-box" style="height:230px"><canvas id="cMiniPie"></canvas></div>
+        <div class="legend" id="miniPieLegend"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>最近记录</h2><span class="muted" id="recentCount"></span></div>
+      <div class="table-wrap"><table id="recentTable">
+        <thead><tr><th>日期</th><th>类型</th><th>分类</th><th>备注</th><th class="num">金额</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+    </div>
+  </section>
+
+  <!-- 记一笔 -->
+  <section class="view" id="v-record">
+    <div class="card">
+      <div class="card-head"><h2>一句话记账</h2><span class="muted">试试「昨天打车18」「午饭25」「发工资3500」</span></div>
+      <div class="quick-row">
+        <input id="quickText" placeholder="说一句话，自动识别日期、分类和金额…" autocomplete="off">
+        <button class="btn primary" id="btnQuick" type="button">识别</button>
+      </div>
+      <div class="quick-result" id="quickResult" style="display:none">
+        <div class="qr-main">
+          <span class="tag" id="qrTag">支出</span>
+          <span class="qr-cat" id="qrCat">餐饮</span>
+          <strong id="qrAmount">¥0.00</strong>
+          <span class="muted" id="qrNote"></span>
+          <span class="muted" id="qrDate"></span>
+        </div>
+        <div class="qr-actions">
+          <button class="btn ghost sm" id="btnQuickCancel" type="button">重填</button>
+          <button class="btn primary sm" id="btnQuickSave" type="button">确认记账</button>
+        </div>
+      </div>
+      <div class="chips" id="templateChips"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>记一笔</h2><span class="muted">数据写入数据库，刷新页面不丢</span></div>
+      <form id="txForm" class="form-grid">
+        <label>日期<input type="date" id="fDate" required></label>
+        <label>类型
+          <div class="seg" id="segType">
+            <button type="button" data-type="expense" class="on">支出</button>
+            <button type="button" data-type="income">收入</button>
+          </div>
+        </label>
+        <label>分类<select id="fCat"></select></label>
+        <label>金额（元）<input type="number" id="fAmount" min="0.01" step="0.01" placeholder="0.00" required></label>
+        <label class="span2">备注<input type="text" id="fNote" maxlength="40" placeholder="例如：食堂午饭"></label>
+        <div class="span2 actions">
+          <button type="button" class="btn ghost" id="btnAddCat">+ 新增分类</button>
+          <button type="submit" class="btn primary">保存记录</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>收支明细</h2><span class="muted" id="listSum"></span></div>
+      <div class="filters">
+        <select id="fltMonth"></select>
+        <select id="fltType">
+          <option value="">全部类型</option><option value="1">收入</option><option value="2">支出</option>
+        </select>
+        <select id="fltCat"><option value="">全部分类</option></select>
+        <input id="fltKw" placeholder="搜索备注关键词">
+        <button class="btn ghost sm" id="btnClearFlt" type="button">重置筛选</button>
+      </div>
+      <div class="table-wrap"><table id="txTable">
+        <thead><tr><th>日期</th><th>类型</th><th>分类</th><th>备注</th><th class="num">金额</th><th style="width:120px">操作</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+    </div>
+  </section>
+
+  <!-- 统计 -->
+  <section class="view" id="v-stats">
+    <div class="card">
+      <div class="card-head"><h2>分类统计</h2><select id="statsMonth" style="width:auto"></select></div>
+      <div class="grid4" style="margin-bottom:0">
+        <div class="stat"><div class="k">该月支出合计</div><div class="v c-red" id="sExp">—</div></div>
+        <div class="stat"><div class="k">该月收入合计</div><div class="v c-green" id="sInc">—</div></div>
+        <div class="stat"><div class="k">日均支出</div><div class="v" id="sAvg">—</div></div>
+        <div class="stat"><div class="k">最大支出分类</div><div class="v" id="sTop" style="font-size:18px">—</div></div>
+      </div>
+    </div>
+
+    <div class="two-col">
+      <div class="card">
+        <div class="card-head"><h2>支出分类占比</h2></div>
+        <div class="chart-box" style="height:280px"><canvas id="cStatsPie"></canvas></div>
+        <div class="legend" id="statsPieLegend"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>支出分类明细</h2></div>
+        <div class="table-wrap"><table id="catTable">
+          <thead><tr><th>分类</th><th class="num">金额</th><th class="num">笔数</th><th class="num">占比</th></tr></thead>
+          <tbody></tbody>
+        </table></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>本月每日支出</h2><span class="muted" id="dailyHint"></span></div>
+      <div class="chart-box"><canvas id="cDaily"></canvas></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>支出日历</h2><span class="muted">颜色越深花得越多，点一格看当天明细</span></div>
+      <div class="heat-week" id="heatWeek"></div>
+      <div class="heat" id="heatmap"></div>
+      <div class="heat-legend">
+        <span>少</span><i class="h0"></i><i class="h1"></i><i class="h2"></i><i class="h3"></i><i class="h4"></i><span>多</span>
+      </div>
+      <div class="day-detail" id="dayDetail"></div>
+    </div>
+  </section>
+
+  <!-- 预算 -->
+  <section class="view" id="v-budget">
+    <div class="card">
+      <div class="card-head"><h2>预算设置</h2><select id="budMonth" style="width:auto"></select></div>
+      <div class="form-grid">
+        <label>本月总预算（元）<input type="number" id="budTotal" min="0" step="1" placeholder="例如 3000"></label>
+        <div class="span2"></div>
+        <div style="display:flex;align-items:flex-end"><button class="btn primary" id="btnSaveBud" style="width:100%">保存预算</button></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>执行情况</h2><span class="muted">预警线 80%</span></div>
+      <div class="brow" style="border-bottom:1px solid var(--line)">
+        <div class="name">总预算</div>
+        <div><div class="bar" id="barTotal"><div style="width:0"></div></div></div>
+        <div class="fig" id="figTotal">—</div>
+        <div class="fig" id="pctTotal">—</div>
+      </div>
+      <div id="catBudgetRows"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>分类预算</h2><span class="muted">按分类上限，不填则不限制</span></div>
+      <div class="table-wrap"><table id="catBudTable">
+        <thead><tr><th>分类</th><th style="width:180px">预算金额</th><th class="num">已支出</th><th class="num">剩余</th><th>执行</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+    </div>
+  </section>
+
+  <!-- 强制存款 -->
+  <section class="view" id="v-force">
+    <div class="banner" id="fvBanner"></div>
+
+    <div class="grid4">
+      <div class="stat"><div class="k">存款库余额</div><div class="v c-green" id="fvVault">—</div><div class="s">强制存款，锁定不动</div></div>
+      <div class="stat"><div class="k">自由消费库</div><div class="v c-blue" id="fvFree">—</div><div class="s">达标抽奖得到的钱</div></div>
+      <div class="stat"><div class="k">本月强制目标</div><div class="v" id="fvTarget">—</div><div class="s" id="fvTargetS">预设存款</div></div>
+      <div class="stat"><div class="k">本月已存</div><div class="v" id="fvDeposit">—</div><div class="s" id="fvDepositS">进度</div></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>① 存入并自动分配</h2><span class="muted" id="fvMonthLabel"></span></div>
+      <div class="force-form">
+        <label>每月强制存款目标（元）<input type="number" id="fvTargetInput" min="0" step="10" placeholder="例如 500"></label>
+        <label>本次存入金额（元）<input type="number" id="fvDepositInput" min="1" step="10" placeholder="必填，如 500"></label>
+        <button class="btn primary" id="btnFvDeposit" type="button">存入并分配</button>
+        <button class="btn ghost" id="btnFvTarget" type="button">保存目标</button>
+      </div>
+      <div class="fv-hint" id="fvHabitHint"></div>
+      <div class="fv-split" id="fvSplit"></div>
+      <div class="fv-tip">存入后会同时在「记一笔」里自动记一条分类为「强制存款」的支出，方便对账；这条不会计入下面三种消费方式的额度。</div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>② 三种消费方式（按消费习惯分配的固定金额）</h2><span class="muted" id="fvElasticHint"></span></div>
+      <div class="bucket-grid" id="fvBuckets"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>③ 月度结算</h2><span class="muted" id="fvSettleState"></span></div>
+      <div id="fvSettle"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>④ 存钱目标（金额 / 物品）</h2><span class="muted">按你选的期数算每月要存多少（也可以选不分期）</span></div>
+      <div class="force-form">
+        <label>目标类型<select id="fvGoalKind">
+          <option value="item">物品目标（想买的东西）</option>
+          <option value="money">金额目标（攒一笔钱）</option>
+        </select></label>
+        <label id="fvGoalNameWrap">目标名称<input type="text" id="fvGoalName" maxlength="20" placeholder="例如 笔记本电脑"></label>
+        <label>价格 / 金额（元）<input type="number" id="fvGoalPrice" min="1" step="10" placeholder="例如 5000"></label>
+        <label id="fvGoalPeriodsWrap">分期期数<select id="fvGoalPeriods">
+          <option value="0">不分期（全款）</option>
+          <option value="3">3 期</option>
+          <option value="6" selected>6 期</option>
+          <option value="12">12 期</option>
+          <option value="24">24 期</option>
+        </select></label>
+      </div>
+      <div class="actions" style="margin-top:12px">
+        <button class="btn primary" id="btnFvGoal" type="button">生成存钱方案</button>
+      </div>
+      <div id="fvGoal"></div>
+    </div>
+
+    <div class="two-col">
+      <div class="card">
+        <div class="card-head"><h2>自由消费库</h2><span class="muted" id="fvFreeBal">—</span></div>
+        <div class="force-form">
+          <label>花掉多少（元）<input type="number" id="fvSpendAmt" min="0" step="1" placeholder="例如 30"></label>
+          <label>备注<input type="text" id="fvSpendNote" maxlength="20" placeholder="例如 奶茶"></label>
+          <button class="btn primary" id="btnFvSpend" type="button">记一笔自由消费</button>
+          <button class="btn ghost" id="btnFvFreeReset" type="button">重新读取</button>
+        </div>
+        <div class="force-form" style="margin-top:10px">
+          <label>从存款库支取（元）<input type="number" id="fvWithdrawAmt" min="0" step="10" placeholder="买目标时用"></label>
+          <label>备注<input type="text" id="fvWithdrawNote" maxlength="20" placeholder="例如 买电脑尾款"></label>
+          <button class="btn ghost" id="btnFvWithdraw" type="button">支取</button>
+          <div></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>资金流水</h2><span class="muted">最近 15 条</span></div>
+        <div class="table-wrap"><table id="fvLogTable">
+          <thead><tr><th>时间</th><th>资金库</th><th>类型</th><th class="num">金额</th><th>备注</th></tr></thead>
+          <tbody></tbody>
+        </table></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>规则说明</h2><span class="muted">和后台代码逻辑完全一致</span></div>
+      <div class="fv-rules">
+        <p><b>存入即分配：</b>存入的钱全额进「存款库」，同时系统按近 3 个月消费结构，把这份存款拆成生存型 / 生活型 / 成长型三份，并给出三种消费方式本月的固定消费额度。</p>
+        <p><b>弹性收缩：</b>每种消费方式都能在往月数据基础上下调额度，可收缩上限 = 近 3 个月「学习」类月均支出的 10%；收缩掉的部分立刻从「可花」锁进存款库，等于当月主动多存。</p>
+        <p><b>三种消费方式怎么分：</b>按分类固定映射——生存型 = 餐饮 / 交通 / 居住 / 医疗 / 话费（刚性、压不动），生活型 = 购物 / 娱乐 / 人情 / 其他（弹性最大），成长型 = 学习（也是弹性收缩的基准）。每种方式的「固定额度」取近 3 个月该组分类的月均支出；还没有历史账目时，先按本月实际支出来当额度。</p>
+        <p><b>月度结算：</b>净存款 = 存入金额 + 各方式收缩额 + 有效结余 − 有效超支 − 抽到的金额。点结算时，只把「各方式结余 − 各方式超支」这一笔加减进存款库：没花完的额度补成存款，超支的扣掉（最多扣到 0，不会变成负数）。所以结算后存款库会变，但它不是清零，也不是重复加一次本金。</p>
+        <p><b>达标抽奖：</b>本月存入 ≥ 预设目标 + 100 元（即完成目标且多存 100 以上），且存款库够 100 元时，先扣 100 元，用随机函数生成 1~100 元的金额存进「自由消费库」；没抽到的部分（100 − 抽到的金额）自动退回存款库，钱不会凭空消失。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 报表 -->
+  <section class="view" id="v-report">
+    <div class="card no-print">
+      <div class="card-head"><h2>报表导出</h2><span class="muted">导出 CSV 可直接用 Excel 打开</span></div>
+      <div class="form-grid">
+        <label>起始月份<input type="month" id="rpStart"></label>
+        <label>结束月份<input type="month" id="rpEnd"></label>
+        <label>导出内容
+          <select id="rpType"><option value="csv">CSV（汇总 + 流水）</option><option value="json">JSON 数据</option></select>
+        </label>
+        <div style="display:flex;align-items:flex-end"><button class="btn primary" id="btnExport" style="width:100%">导出</button></div>
+      </div>
+      <div style="display:flex;gap:10px;margin-top:16px;flex-wrap:wrap">
+        <button class="btn ghost" id="btnPrint">打印 / 另存为 PDF</button>
+        <button class="btn ghost" id="btnDemo">填充演示数据</button>
+      </div>
+    </div>
+
+    <div class="card no-print" id="importCard">
+      <div class="card-head">
+        <h2>导入账单</h2>
+        <span class="muted">微信 / 支付宝 / 银行导出的 CSV 直接上传，重复记录自动跳过</span>
+      </div>
+      <div class="imp-row">
+        <input type="file" id="impFile" accept=".csv,text/csv">
+        <button class="btn ghost sm" id="btnImpTpl" type="button">下载模板</button>
+      </div>
+      <div class="muted" style="margin-top:8px">
+        微信：我 → 服务 → 钱包 → 账单 → 常见问题 → 下载账单 → 用于个人对账，选好月份后邮件里取 CSV，直接传上来即可（前面的说明行会自动跳过，“不计收支/已退款”自动过滤，分类按交易对方和商品智能识别）。<br>
+        其他账单：有表头时按列名自动匹配（交易时间 / 收/支 / 交易分类 / 金额 / 商品说明）；没有表头就按「日期,类型,分类,金额,备注」顺序，类型写 收入 或 支出。
+      </div>
+      <div id="impOut"></div>
+    </div>
+
+    <div class="card" id="reportPreview">
+      <div class="card-head"><h2>报表预览</h2><span class="muted" id="rpRange"></span></div>
+      <div class="grid4" style="margin-bottom:14px">
+        <div class="stat"><div class="k">收入</div><div class="v c-green" id="rpInc">—</div></div>
+        <div class="stat"><div class="k">支出</div><div class="v c-red" id="rpExp">—</div></div>
+        <div class="stat"><div class="k">结余</div><div class="v" id="rpBal">—</div></div>
+        <div class="stat"><div class="k">记录条数</div><div class="v" id="rpCnt">0</div></div>
+      </div>
+      <div class="table-wrap"><table id="rpTable">
+        <thead><tr><th>分类</th><th>类型</th><th class="num">金额</th><th class="num">笔数</th><th class="num">占比</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+    </div>
+  </section>
+
+  <!-- 智能分析 -->
+  <section class="view" id="v-ai">
+    <div class="card">
+      <div class="card-head">
+        <h2>智能分析</h2>
+        <div class="ai-head">
+          <select id="aiMonth" style="width:auto"></select>
+          <button class="btn primary sm" id="btnReanalyze">重新分析</button>
+        </div>
+      </div>
+      <div class="score-wrap">
+        <div class="score-ring">
+          <canvas id="cHealth"></canvas>
+          <div class="score-mid">
+            <div class="n" id="aiScore">—</div>
+            <div class="l" id="aiLevel">财务健康分</div>
+          </div>
+        </div>
+        <div class="score-info">
+          <h3 id="aiVerdict">正在分析本月账目…</h3>
+          <div class="muted" id="aiSub">基于储蓄率、预算执行、支出结构三个维度加权计算</div>
+          <div class="engine" id="aiEngine">规则引擎</div>
+        </div>
+      </div>
+      <div class="grid4" id="aiMetrics" style="margin:18px 0 0"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>关键发现</h2><span class="muted" id="aiInsightCount"></span></div>
+      <div id="aiInsights"><div class="loading">分析中…</div></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>预算模拟器</h2><span class="muted">假设砍掉某个分类的开销，健康分会变成多少</span></div>
+      <div class="sim-row">
+        <select id="simCat" style="width:auto;min-width:120px"></select>
+        <div class="sim-slider">
+          <input type="range" id="simCut" min="0" max="100" step="5" value="20">
+          <span id="simCutLabel">20%</span>
+        </div>
+      </div>
+      <div class="sim-out" id="simOut"><span class="muted">拖动滑块，实时计算</span></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>行动建议</h2><span class="muted">按优先级排序，含预估效果</span></div>
+      <div id="aiSuggestions"><div class="loading">分析中…</div></div>
+    </div>
+
+    <div class="card" id="aiTextCard" style="display:none">
+      <div class="card-head"><h2>AI 深度解读</h2><span class="muted">由大模型基于上述指标生成</span></div>
+      <div class="ai-text" id="aiText"></div>
+    </div>
+  </section>
+</div>
+
+<dialog id="editDialog">
+  <div class="dlg">
+    <h3>编辑记录</h3>
+    <form id="editForm" class="form-grid">
+      <label>日期<input type="date" id="eDate" required></label>
+      <label>类型<select id="eType"><option value="2">支出</option><option value="1">收入</option></select></label>
+      <label>分类<select id="eCat"></select></label>
+      <label>金额<input type="number" id="eAmount" min="0.01" step="0.01" required></label>
+      <label class="span2" style="grid-column:span 2">备注<input type="text" id="eNote" maxlength="40"></label>
+      <div class="span2" style="grid-column:span 2;display:flex;gap:10px;justify-content:flex-end;margin-top:6px">
+        <button type="button" class="btn ghost" id="btnEditCancel">取消</button>
+        <button type="submit" class="btn primary">保存修改</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<div id="toast"></div>
+
+<!-- AI 助手：右下角悬浮对话 -->
+<button class="chat-fab" id="btnChat" title="和 AI 聊聊你的账">💬<span>AI 助手</span></button>
+<div class="chat-panel" id="chatPanel">
+  <div class="chat-head">
+    <div><b>AI 财务助手</b><span class="muted" id="chatSrc">基于本月真实账目</span></div>
+    <button class="chat-x" id="chatClose" aria-label="关闭">×</button>
+  </div>
+  <div class="chat-msgs" id="chatMsgs"></div>
+  <div class="chat-quick" id="chatQuick">
+    <button data-q="这个月花了多少">这个月花了多少</button>
+    <button data-q="哪里花得最多">哪里花得最多</button>
+    <button data-q="预算还剩多少">预算还剩多少</button>
+    <button data-q="怎么省钱">怎么省钱</button>
+  </div>
+  <form class="chat-form" id="chatForm">
+    <input id="chatInput" type="text" placeholder="问问你的账，比如：上个月花哪了" maxlength="200" autocomplete="off">
+    <button type="submit" class="btn primary sm" id="chatSend">发送</button>
+  </form>
+</div>
+
+<script src="js/app.js"></script>
+</body>
+</html>
