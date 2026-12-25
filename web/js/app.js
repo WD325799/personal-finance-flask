@@ -15,7 +15,7 @@ const monthLabel = (m) => {
     const p = m.split('-');
     return p[0] + '年' + Number(p[1]) + '月';
 };
-const PALETTE = ['#2f6bff','#16a34a','#e9a100','#e04848','#8b5cf6','#06b6d4','#ec4899','#84cc16','#f97316','#64748b'];
+const PALETTE = ['#5aa9ff','#ff9ec4','#8ec9ff','#ffc2d8','#7c6bff','#5fd6b0','#ffc46b','#c3b1ff','#8fd0a8','#b9c9de'];
 const THRESHOLD = 0.8;
 /* 主题色：图表跟随深色模式 */
 function cssVar(name, def) {
@@ -182,9 +182,9 @@ function drawBars(cv, labels, aData, bData) {
     labels.forEach((lb, i) => {
         const base = gx + slot * i + slot / 2;
         const ha = ih * (aData[i] / max), hb = ih * (bData[i] / max);
-        ctx.fillStyle = '#16a34a';
+        ctx.fillStyle = '#12b886';
         roundRect(ctx, base - bw - 2, pt + ih - ha, bw, Math.max(ha, 0.5), 4);
-        ctx.fillStyle = '#e04848';
+        ctx.fillStyle = '#ff6b8a';
         roundRect(ctx, base + 2, pt + ih - hb, bw, Math.max(hb, 0.5), 4);
         ctx.fillStyle = C_AXIS(); ctx.textAlign = 'center';
         ctx.fillText(lb, base, h - pb / 2 - 2);
@@ -218,19 +218,19 @@ function drawLine(cv, labels, values) {
     const px = i => pl + (labels.length <= 1 ? iw / 2 : iw / (labels.length - 1) * i);
     const py = v => pt + ih - ih * (v / max);
     const grad = ctx.createLinearGradient(0, pt, 0, pt + ih);
-    grad.addColorStop(0, 'rgba(224,72,72,.22)');
-    grad.addColorStop(1, 'rgba(224,72,72,0)');
+    grad.addColorStop(0, 'rgba(255,107,138,.24)');
+    grad.addColorStop(1, 'rgba(255,107,138,0)');
     ctx.beginPath(); ctx.moveTo(px(0), py(values[0]));
     values.forEach((v, i) => ctx.lineTo(px(i), py(v)));
     ctx.lineTo(px(values.length - 1), pt + ih); ctx.lineTo(px(0), pt + ih);
     ctx.closePath(); ctx.fillStyle = grad; ctx.fill();
     ctx.beginPath();
     values.forEach((v, i) => { i ? ctx.lineTo(px(i), py(v)) : ctx.moveTo(px(i), py(v)); });
-    ctx.strokeStyle = '#e04848'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.strokeStyle = '#ff6b8a'; ctx.lineWidth = 2; ctx.stroke();
     values.forEach((v, i) => {
         if (values.length > 20 && i % 3) return;
         ctx.beginPath(); ctx.arc(px(i), py(v), 2.6, 0, Math.PI * 2);
-        ctx.fillStyle = '#e04848'; ctx.fill();
+        ctx.fillStyle = '#ff6b8a'; ctx.fill();
     });
     ctx.fillStyle = C_AXIS(); ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     const step = Math.ceil(labels.length / 10);
@@ -243,7 +243,7 @@ function drawLine(cv, labels, values) {
 function drawScore(cv, score, level) {
     const {ctx, w, h} = hiDPI(cv);
     const cx = w / 2, cy = h / 2, R = Math.min(w, h) / 2 - 4, thick = 16;
-    const color = score >= 85 ? '#16a34a' : score >= 70 ? '#2f6bff' : score >= 55 ? '#e9a100' : '#e04848';
+    const color = score >= 85 ? '#12b886' : score >= 70 ? '#3d8ef0' : score >= 55 ? '#f6a623' : '#ff6b8a';
     ctx.beginPath(); ctx.arc(cx, cy, R - thick / 2, 0, Math.PI * 2);
     ctx.strokeStyle = C_GRID(); ctx.lineWidth = thick; ctx.stroke();
     const end = -Math.PI / 2 + Math.PI * 2 * (score / 100);
@@ -316,7 +316,7 @@ async function renderDash() {
           <td><span class="tag ${t.type == 1 ? 'inc' : 'exp'}">${t.type == 1 ? '收入' : '支出'}</span></td>
           <td>${esc(t.cat)}</td>
           <td class="muted">${esc(t.note) || '—'}</td>
-          <td class="num" style="color:${t.type == 1 ? '#16a34a' : '#e04848'}">
+          <td class="num" style="color:${t.type == 1 ? '#12b886' : '#ff6b8a'}">
             ${t.type == 1 ? '+' : '-'}${money(t.amount)}</td>
         </tr>`).join('') : '<tr><td colspan="5"><div class="empty">还没有记录，去「记一笔」添加第一条</div></td></tr>';
     $('#recentCount').textContent = '共 ' + rows.count + ' 条记录';
@@ -429,7 +429,7 @@ async function renderList() {
           <td><span class="tag ${t.type == 1 ? 'inc' : 'exp'}">${t.type == 1 ? '收入' : '支出'}</span></td>
           <td>${esc(t.cat)}</td>
           <td class="muted">${esc(t.note) || '—'}</td>
-          <td class="num" style="color:${t.type == 1 ? '#16a34a' : '#e04848'}">
+          <td class="num" style="color:${t.type == 1 ? '#12b886' : '#ff6b8a'}">
             ${t.type == 1 ? '+' : '-'}${money(t.amount)}</td>
           <td>
             <button class="btn ghost sm" data-edit="${t.id}">编辑</button>
@@ -577,7 +577,7 @@ async function drawBudget() {
     $('#figTotal').textContent = total > 0 ? money(exp) + ' / ' + money(total) : '未设置预算';
     $('#pctTotal').textContent = total > 0 ? (exp / total * 100).toFixed(1) + '%' : '—';
     $('#pctTotal').style.color = total > 0
-        ? (exp / total >= 1 ? '#e04848' : (exp / total >= THRESHOLD ? '#e9a100' : C_AXIS())) : C_AXIS();
+        ? (exp / total >= 1 ? '#ff6b8a' : (exp / total >= THRESHOLD ? '#f6a623' : C_AXIS())) : C_AXIS();
 
     const cats = bud.cats || {};
     const rows = META.cats.expense.filter(c => Number(cats[c]) > 0);
@@ -588,7 +588,7 @@ async function drawBudget() {
           <div class="name">${esc(c)}</div>
           <div><div class="bar ${cls}"><div style="width:${Math.min(r, 1) * 100}%"></div></div></div>
           <div class="fig">${money(e)} / ${money(amt)}</div>
-          <div class="fig" style="color:${r >= 1 ? '#e04848' : (r >= THRESHOLD ? '#e9a100' : C_AXIS())}">${(r * 100).toFixed(0)}%</div>
+          <div class="fig" style="color:${r >= 1 ? '#ff6b8a' : (r >= THRESHOLD ? '#f6a623' : C_AXIS())}">${(r * 100).toFixed(0)}%</div>
         </div>`;
     }).join('') : '<div class="empty">还没有分类预算，在下方表格里填一个试试</div>';
 
@@ -602,7 +602,7 @@ async function drawBudget() {
           <td>${esc(c)}</td>
           <td><input type="number" min="0" step="1" data-budcat="${esc(c)}" value="${amt || ''}" placeholder="不限"></td>
           <td class="num">${money(e)}</td>
-          <td class="num" style="color:${amt > 0 ? (left < 0 ? '#e04848' : '#16a34a') : C_AXIS()}">
+          <td class="num" style="color:${amt > 0 ? (left < 0 ? '#ff6b8a' : '#12b886') : C_AXIS()}">
             ${amt > 0 ? ((left < 0 ? '-' : '') + money(Math.abs(left))) : '—'}</td>
           <td>${barHtml}</td>
         </tr>`;
@@ -743,7 +743,7 @@ async function previewImport(name) {
         <td>${esc(t.date)}</td>
         <td><span class="tag ${t.type === 1 ? 'inc' : 'exp'}">${t.type === 1 ? '收入' : '支出'}</span></td>
         <td>${esc(t.cat)}</td>
-        <td class="num" style="color:${t.type === 1 ? '#16a34a' : '#e04848'}">${t.type === 1 ? '+' : '-'}${money(t.amount)}</td>
+        <td class="num" style="color:${t.type === 1 ? '#12b886' : '#ff6b8a'}">${t.type === 1 ? '+' : '-'}${money(t.amount)}</td>
         <td>${esc(t.note || '')}</td></tr>`).join('');
 
     box.innerHTML = `
@@ -1055,7 +1055,7 @@ async function showDay(month, day) {
         box.innerHTML = `<div class="dd-head"><b>${key}</b>
             <span class="muted">支出 ${money(exp)} · 收入 ${money(inc)} · ${rows.length} 笔</span></div>` +
             rows.map(t => `<div class="dd-item"><span>${esc(t.cat)} ${t.note ? '<span class="muted">' + esc(t.note) + '</span>' : ''}</span>
-              <span style="color:${t.type === 1 ? '#16a34a' : '#e04848'}">${t.type === 1 ? '+' : '-'}${money(t.amount)}</span></div>`).join('');
+              <span style="color:${t.type === 1 ? '#12b886' : '#ff6b8a'}">${t.type === 1 ? '+' : '-'}${money(t.amount)}</span></div>`).join('');
     } catch (e) { toast(e.message); }
 }
 
@@ -1086,7 +1086,7 @@ async function runSim() {
             return;
         }
         const scoreUp = s.newScore - s.oldScore;
-        const deltaColor = scoreUp > 0 ? '#16a34a' : (scoreUp < 0 ? '#e04848' : '#7a8394');
+        const deltaColor = scoreUp > 0 ? '#12b886' : (scoreUp < 0 ? '#ff6b8a' : '#7a8394');
         $('#simOut').innerHTML = `
           <div class="sim-grid">
             <div class="sim-card"><div class="k">本月支出</div>
@@ -1325,7 +1325,7 @@ function paintForceBuckets(d) {
           <div class="bk-sub">弹性可收缩 ${money(b.elastic)}${b.shrink > 0 ? ' · 已收缩 ' + money(b.shrink) : ''}</div>
           <div class="bar ${cls}"><div style="width:${pct}%"></div></div>
           <div class="bk-row"><span>已花 ${money(b.spent)}</span>
-            <span style="color:${b.over > 0 ? '#e04848' : '#16a34a'}">${b.over > 0 ? '超 ' + money(b.over) : '结余 ' + money(b.left)}</span></div>
+            <span style="color:${b.over > 0 ? '#ff6b8a' : '#12b886'}">${b.over > 0 ? '超 ' + money(b.over) : '结余 ' + money(b.left)}</span></div>
           <div class="bk-row"><span>本月可用 ${money(b.ceiling)}</span><span>${b.alloc > 0 ? '存款拆分 ' + money(b.alloc) : ''}</span></div>
           <div class="bk-shrink">
             <div class="lab"><span>弹性收缩额度</span><span id="fvShrinkLab-${b.key}">${money(b.shrink)}</span></div>
@@ -1454,7 +1454,7 @@ function paintForceLog(d) {
         <td class="muted">${esc(String(l.ts).slice(5, 16))}</td>
         <td>${esc(FV_POOL[l.pool] || l.pool)}</td>
         <td>${esc(FV_KIND[l.kind] || l.kind)}</td>
-        <td class="num" style="color:${l.amount >= 0 ? '#16a34a' : '#e04848'}">
+        <td class="num" style="color:${l.amount >= 0 ? '#12b886' : '#ff6b8a'}">
           ${l.amount >= 0 ? '+' : '-'}${money(Math.abs(l.amount))}</td>
         <td class="muted">${esc(l.note)}</td>
       </tr>`).join('') : '<tr><td colspan="5"><div class="empty">还没有流水</div></td></tr>';
